@@ -1152,6 +1152,30 @@ contains    !> MODULE PROCEDURES START HERE
     end do
     r = sqrt(r)
 
+!>-- Close to the support but not on it (the two O of a slightly bent CO2
+!>   about its C), the axis may still run through the midpoint: try that
+!>   first, and the underdefined guesses below only if it fails
+    if (r <= state%TolerancePrimary.and.r > state%ToleranceSame) then
+      axis%direction = center/r
+      if (refine_symmetry_element(state,axis,.true.) >= 0) then
+        success = .true.
+        return
+      end if
+      call destroy_symmetry_element(axis)
+      call alloc_symmetry_element(state,axis)
+      axis%transform_type = 3  ! rotate
+      axis%order = 2
+      axis%nparam = 7
+      r = sqrt(sum(state%CenterOfSomething**2))
+      if (r > 0.0d0) then
+        axis%normal = state%CenterOfSomething/r
+      else
+        axis%normal = [1.0d0,0.0d0,0.0d0]
+      end if
+      axis%distance = r
+      r = 0.0d0  ! underdefined from here on
+    end if
+
     if (r <= state%TolerancePrimary) then
       ! C2 is underdefined
       if (state%MolecularPlaneExists) then
@@ -1574,6 +1598,25 @@ contains    !> MODULE PROCEDURES START HERE
     end do
   end subroutine sort_symmetry_elements
 
+  !> Remove every Cinf axis from the normal axes
+  subroutine drop_infinity_axes(state)
+    type(symmetry_state_t),intent(inout) :: state
+    type(symmetry_element),allocatable :: kept(:)
+    integer :: i,n
+
+    n = count([(state%NormalAxes(i)%order /= 0,i=1,state%NormalAxesCount)])
+    allocate (kept(n))
+    n = 0
+    do i = 1,state%NormalAxesCount
+      if (state%NormalAxes(i)%order /= 0) then
+        n = n+1
+        kept(n) = state%NormalAxes(i)
+      end if
+    end do
+    call move_alloc(kept,state%NormalAxes)
+    state%NormalAxesCount = n
+  end subroutine drop_infinity_axes
+
   !> Summarize symmetry elements
   subroutine summarize_symmetry_elements(state)
     type(symmetry_state_t),intent(inout) :: state
@@ -1770,6 +1813,16 @@ contains    !> MODULE PROCEDURES START HERE
     call report_symmetry_elements_brief(state)
 
     last_pg = identify_point_group(state)
+
+!>-- A slightly bent linear molecule (CO2 bent by a few degrees) can keep
+!>   its Cinf axis within tolerance next to the elements of its real group
+!>   (C2v), a set that matches no group: without the Cinf axis it does
+    if (last_pg < 1.and.state%NormalAxesCounts(0) > 0) then
+      call drop_infinity_axes(state)
+      call summarize_symmetry_elements(state)
+      call report_symmetry_elements_brief(state)
+      last_pg = identify_point_group(state)
+    end if
 
     if (last_pg >= 1) then
       symbol = trim(PointGroups(last_pg)%group_name)

@@ -167,3 +167,20 @@ def test_symmetry_settings_forwarded():
     assert mol.get_point_group(max_atoms=2) is None
     assert mol.get_symmetry_operations(max_atoms=2) == (None, [])
     assert mol.get_point_group(threshold=0.2, primary_threshold=0.5) == "C2v"
+
+
+@pytest.mark.parametrize("degrees", [4, 6, 8, 10, 15, 20, 30])
+def test_slightly_bent_co2_is_c2v(degrees):
+    # Bent by a few degrees, the two O's midpoint lies within the primary
+    # tolerance of the C, so the C2 was taken as underdefined and tried
+    # along the wrong direction (C1 up to 20 degrees), and the Cinf axis
+    # kept within tolerance matched no group next to the C2v elements (C2).
+    t = np.radians(degrees / 2)
+    o = 1.16 * np.array([np.sin(t), 0.0, np.cos(t)])
+    pos = np.array([[0.0, 0.0, 0.0], o, o * [1.0, 1.0, -1.0]])
+    assert get_point_group(np.array([6, 8, 8]), pos) == "C2v"
+
+
+def test_linear_co2_is_dinfh():
+    pos = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.16], [0.0, 0.0, -1.16]])
+    assert get_point_group(np.array([6, 8, 8]), pos) == "Dinfh"
